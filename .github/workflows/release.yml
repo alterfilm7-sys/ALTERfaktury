@@ -1,8 +1,11 @@
 name: Wydanie
 
+# Nowe wydanie powstaje samo, gdy na main zmieni się VERSION w version.py.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths: ["version.py"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -12,14 +15,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Numer wersji
+        id: v
+        run: |
+          V=$(python3 -c "import re;print(re.search(r'VERSION\s*=\s*\"([^\"]+)\"', open('version.py').read()).group(1))")
+          echo "tag=v$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1; then echo "exists=1" >> "$GITHUB_OUTPUT"; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Paczka ZIP
+        if: steps.v.outputs.exists != '1'
         run: |
           mkdir -p dist/ALTERfaktury
           git ls-files | grep -v -E '^(\.github/|\.gitignore|README\.md|ZMIANY\.md)' | xargs -I{} cp --parents {} dist/ALTERfaktury/
-          cd dist && zip -r "ALTERfaktury-${GITHUB_REF_NAME}.zip" ALTERfaktury
+          cd dist && zip -r "ALTERfaktury-${{ steps.v.outputs.tag }}.zip" ALTERfaktury
       - name: Wydanie na GitHubie
+        if: steps.v.outputs.exists != '1'
         uses: softprops/action-gh-release@v2
         with:
-          name: ALTERfaktury ${{ github.ref_name }}
+          tag_name: ${{ steps.v.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ALTERfaktury ${{ steps.v.outputs.tag }}
           body_path: ZMIANY.md
-          files: dist/ALTERfaktury-${{ github.ref_name }}.zip
+          files: dist/ALTERfaktury-${{ steps.v.outputs.tag }}.zip
