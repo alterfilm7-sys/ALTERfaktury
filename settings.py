@@ -92,3 +92,27 @@ def set_issue_token(cfg: dict, token: str) -> bool:
 
 def secrets(cfg: dict) -> dict:
     return {"ksef": get_token(cfg), "gmail": get_gmail_password(cfg)}
+
+
+KSEF_SENDERS_PATH = os.path.join(CONFIG_DIR, "nadawcy_w_ksef.json")
+
+
+def ksef_senders() -> list[str]:
+    """Adresy/domeny nadawców, których faktury są w KSeF (nie pobierać ich z maila)."""
+    try:
+        with open(KSEF_SENDERS_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def add_ksef_sender(addr: str):
+    addr = (addr or "").strip().lower()
+    if not addr:
+        return
+    cur = ksef_senders()
+    if addr not in cur:
+        cur.append(addr)
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        with open(KSEF_SENDERS_PATH, "w", encoding="utf-8") as f:
+            json.dump(cur, f, ensure_ascii=False, indent=1)

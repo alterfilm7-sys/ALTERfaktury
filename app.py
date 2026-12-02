@@ -207,6 +207,7 @@ class App(tk.Tk):
         arow.pack(fill="x")
         self.send_btn = NeonButton(arow, "Wyślij księgowej…", self.send_dialog)
         self.send_btn.pack(side="left")
+        NeonButton(arow, "Faktury spoza KSeF…", lambda: NonKsefWindow(self, *self._ym())).pack(side="left", padx=(8, 0))
         self.sent_lbl = tk.Label(arow, text="", font=SMALL, fg=NEON, bg=PANEL)
         self.sent_lbl.pack(side="left", padx=(10, 0))
 
@@ -407,7 +408,10 @@ class UnknownInvoiceDialog(tk.Toplevel):
         btns.pack(fill="x", pady=(14, 0))
         NeonButton(btns, "Dodaj do faktur", lambda: self.done("add"), solid=True).pack(side="right")
         NeonButton(btns, "To nie faktura", lambda: self.done("ignore")).pack(side="right", padx=(0, 8))
+        NeonButton(btns, "Jest w KSeF", lambda: self.done("ksef")).pack(side="right", padx=(0, 8))
         NeonButton(btns, "Zapytaj później", lambda: self.done("skip")).pack(side="left")
+        tk.Label(self, text="„Jest w KSeF” – ta firma wystawia faktury w KSeF, więc nie pobieram ich z maila (już nigdy).",
+                 font=SMALL, fg=DIM, bg=BG, wraplength=460, justify="left").pack(anchor="w", pady=(8, 0))
         self.focus_force()
 
     def done(self, action):
@@ -416,6 +420,77 @@ class UnknownInvoiceDialog(tk.Toplevel):
         self.holder.update(action=action, name=self.var.get().strip(), yearly=self.yearly.get())
         self.ev.set()
         self.destroy()
+
+
+class NonKsefWindow(tk.Toplevel):
+    """Faktury z Gmaila i skany w danym miesiącu: podgląd i usuwanie."""
+
+    def __init__(self, app: App, year: int, month: int):
+        super().__init__(app)
+        self.app, self.year, self.month = app, year, month
+        app._set_icon(self)
+        self.title(f"Faktury spoza KSeF – {MONTHS[month - 1].lower()} {year}")
+        self.configure(bg=BG, padx=20, pady=16)
+        self.minsize(520, 200)
+        self.transient(app)
+        tk.Label(self, text=f"FAKTURY SPOZA KSeF · {MONTHS[month - 1].upper()} {year}", font=LABEL, fg=DIM,
+                 bg=BG).pack(anchor="w")
+        tk.Label(self, text="Te pliki idą do księgowej mailem. Faktur z KSeF tu nie ma, bo księgowa pobiera je sama.",
+                 font=SMALL, fg=MUTE, bg=BG, wraplength=500, justify="left").pack(anchor="w", pady=(2, 8))
+        self.list = tk.Frame(self, bg=BG)
+        self.list.pack(fill="both", expand=True)
+        NeonButton(self, "Zamknij", self.destroy).pack(anchor="e", pady=(12, 0))
+        self.fill()
+
+    def fill(self):
+        for w in self.list.winfo_children():
+            w.destroy()
+        entries = archive.non_ksef_entries(self.app.cfg["root"], self.year, self.month)
+        if not entries:
+            tk.Label(self.list, text="Brak faktur spoza KSeF w tym miesiącu.", font=FONT, fg=DIM, bg=BG).pack(anchor="w")
+        for e in entries:
+            self._row(e)
+
+    def _row(self, e):
+        f = tk.Frame(self.list, bg=PANEL, padx=12, pady=8, highlightthickness=1, highlightbackground=BORDER)
+        f.pack(fill="x", pady=(0, 6))
+        top = tk.Frame(f, bg=PANEL)
+        top.pack(fill="x")
+        tk.Label(top, text=os.path.basename(e["path"]), font=FONT_B, fg=FG, bg=PANEL).pack(side="left")
+        src = "Gmail" if e.get("source") == "gmail" else "skan"
+        tk.Label(top, text=f"  {src} · {e.get('issue_date', '')}", font=SMALL, fg=MUTE, bg=PANEL).pack(side="left")
+        if e.get("mail_subject"):
+            tk.Label(f, text=e["mail_subject"], font=SMALL, fg=DIM, bg=PANEL, wraplength=460, justify="left").pack(anchor="w")
+        b = tk.Frame(f, bg=PANEL)
+        b.pack(fill="x", pady=(6, 0))
+        NeonButton(b, "Podgląd", lambda: open_path(e["path"])).pack(side="left")
+        NeonButton(b, "Usuń…", lambda: self._confirm(f, e)).pack(side="left", padx=(8, 0))
+
+    def _confirm(self, f, e):
+        for w in f.winfo_children():
+            w.destroy()
+        tk.Label(f, text=f"Usunąć {os.path.basename(e['path'])}?", font=FONT_B, fg=WARN, bg=PANEL).pack(anchor="w")
+        tk.Label(f, text="Plik trafi do Kosza i zniknie z maila do księgowej. Ten mail nie zostanie pobrany ponownie.",
+                 font=SMALL, fg=MUTE, bg=PANEL, wraplength=460, justify="left").pack(anchor="w")
+        ksef = tk.BooleanVar(value=e.get("source") == "gmail")
+        if e.get("source") == "gmail":
+            tk.Checkbutton(f, text="Ta firma wystawia faktury w KSeF – nie pobieraj jej faktur z maila", variable=ksef,
+                           bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL, activeforeground=NEON,
+                           font=FONT, highlightthickness=0, bd=0).pack(anchor="w", pady=(6, 0))
+        b = tk.Frame(f, bg=PANEL)
+        b.pack(fill="x", pady=(8, 0))
+
+        def go():
+            from email.utils import parseaddr
+            if ksef.get():
+                settings.add_ksef_sender(parseaddr(e["sender"])[1] if e.get("sender") else e["party"])
+            name = archive.remove_entry(self.app.cfg["root"], self.year, e["key"])
+            self.app._write(f"Usunięto {name} (Kosz)." + (" Nadawca oznaczony jako wystawiający w KSeF." if ksef.get() else ""), "info")
+            self.app.refresh_accountant()
+            self.fill()
+
+        NeonButton(b, "Usuń", go, solid=True).pack(side="left")
+        NeonButton(b, "Anuluj", self.fill).pack(side="left", padx=(8, 0))
 
 
 class ReminderDialog(tk.Toplevel):

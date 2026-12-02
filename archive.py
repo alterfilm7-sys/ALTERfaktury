@@ -321,12 +321,72 @@ def _save_gmail_pdf(root, year, month, state, msg, name, fname, data, summary, l
         "source": "gmail", "kind": "zakupowe", "kind_label": "Zakupowa", "month": f"{year}-{month:02d}",
         "issue_date": when, "party": name, "number": "", "pdf": os.path.relpath(path, year_dir),
         "mail_subject": str(msg.get("Subject", "")), "saved": datetime.now().isoformat(timespec="seconds"),
+        "sender": str(msg.get("From", "")),
     }
     save_state(root, year, state)
     if when:
         reminders.touch(name, when)
     summary["new"] += 1
     log(f"✓ Zakupowe: {os.path.basename(path)}  ({note})")
+
+
+KSEF_NO = re.compile(r"\b\d{10}-\d{8}-[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{2}\b", re.I)
+
+
+def pdf_text(data: bytes) -> str:
+    try:
+        import io
+        from pypdf import PdfReader
+        r = PdfReader(io.BytesIO(data))
+        return "\n".join((p.extract_text() or "") for p in r.pages[:3])
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^0-9a-ząćęłńóśźż]", "", (s or "").lower())
+
+
+def ksef_sellers(root: str, year: int) -> list[dict]:
+    """Sprzedawcy faktur zakupowych z KSeF z tego i poprzedniego roku."""
+    out = []
+    for y in (year, year - 1):
+        for e in load_state(root, y)["invoices"].values():
+            if e.get("source", "ksef") == "ksef" and e.get("kind") == "zakupowe":
+                out.append({"name": e.get("party", ""), "nip": "".join(c for c in e.get("party_nip", "") if c.isdigit())})
+    return out
+
+
+def looks_like_ksef(msg, pdfs, sellers: list[dict], ksef_senders: list[str]) -> str:
+    """Zwraca powód, jeśli faktura z maila jest (najpewniej) w KSeF, inaczej pusty tekst."""
+    from gmail_source import sender
+    who, addr = sender(msg)
+    addr = addr.lower()
+    domain = addr.split("@")[-1]
+    for s in ksef_senders:
+        if s and (addr == s or domain == s or domain.endswith("." + s)
+                  or ("@" not in s and len(_norm(s)) >= 4 and _norm(s) == _norm(short_name(who)))):
+            return "nadawca oznaczony jako wystawiający w KSeF"
+    body = ""
+    try:
+        b = msg.get_body(preferencelist=("plain", "html"))
+        body = b.get_content() if b else ""
+    except Exception:  # noqa: BLE001
+        pass
+    texts = [str(msg.get("Subject", "")), body] + [pdf_text(d) for _, d in pdfs]
+    joined = "\n".join(texts)
+    if KSEF_NO.search(joined):
+        return "na fakturze jest numer KSeF"
+    digits = re.sub(r"[\s\-]", "", joined)
+    for s in sellers:
+        if len(s["nip"]) == 10 and s["nip"] in digits:
+            return f"NIP sprzedawcy {s['name']} jest w KSeF"
+    w = _norm(short_name(who))
+    for s in sellers:
+        n = _norm(short_name(s["name"]))
+        if len(w) >= 5 and len(n) >= 5 and (w in n or n in w):
+            return f"{s['name']} wystawia faktury w KSeF"
+    return ""
 
 
 def _known_ids(state: dict) -> set:
@@ -362,7 +422,10 @@ def _collect_gmail(cfg, gmail, services, year, month, state, log, summary, ask_u
         if ask_unknown is None:
             return
         log("→ Gmail: szukam innych faktur (jednorazowych, rocznych)…")
+        import settings as _settings
         known = _known_ids(state)
+        sellers = ksef_sellers(root, year)
+        ksef_snd = _settings.ksef_senders()
         found = 0
         for msg in gmail.find(UNKNOWN_QUERY, year, month):
             mid = message_id(msg)
@@ -371,8 +434,14 @@ def _collect_gmail(cfg, gmail, services, year, month, state, log, summary, ask_u
             pdfs = invoice_pdfs(msg, log=lambda t: None)
             if not pdfs:
                 continue
-            found += 1
             who, addr = sender(msg)
+            why = looks_like_ksef(msg, pdfs, sellers, ksef_snd)
+            if why:
+                state.setdefault("ignored", []).append(mid)
+                save_state(root, year, state)
+                log(f"   pomijam {who}: {why}, więc nie pobieram z maila")
+                continue
+            found += 1
             ans = ask_unknown({"sender": who, "address": addr, "subject": str(msg.get("Subject", "")),
                                "date": mail_date(msg), "files": [f for f, _ in pdfs],
                                "suggestion": short_name(who)}) or {}
@@ -385,6 +454,11 @@ def _collect_gmail(cfg, gmail, services, year, month, state, log, summary, ask_u
                 if ans.get("yearly") and mail_date(msg):
                     reminders.add_yearly(name, mail_date(msg))
                     log(f"   ⏰ przypomnę tydzień przed kolejną płatnością {name}")
+            elif action == "ksef":
+                _settings.add_ksef_sender(addr)
+                state.setdefault("ignored", []).append(mid)
+                save_state(root, year, state)
+                log(f"   {who} wystawia w KSeF – nie będę pobierać jego faktur z maila")
             elif action == "ignore":
                 state.setdefault("ignored", []).append(mid)
                 save_state(root, year, state)
@@ -485,6 +559,15 @@ def collect(cfg: dict, secrets: dict, year: int, month: int, kinds=("zakupowe", 
             else:
                 log(f"! Nie widzę folderu skanów: {cfg['scans']} (czy Dysk Google jest włączony?)")
 
+    sellers = ksef_sellers(root, year)
+    for e in non_ksef_entries(root, year, month):
+        if e.get("source") != "gmail":
+            continue
+        w = _norm(short_name(e["party"]))
+        if any(len(w) >= 5 and (w in _norm(short_name(s["name"])) or _norm(short_name(s["name"])) in w) and
+               len(_norm(short_name(s["name"]))) >= 5 for s in sellers):
+            log(f"! {os.path.basename(e['pdf'])} z maila wygląda na duplikat faktury z KSeF. "
+                "Usuń go w „Faktury spoza KSeF…”.")
     write_summary(root, year, month, state)
     if summary["new"] == 0 and summary["errors"] == 0:
         log("Wszystko było już w archiwum.")
@@ -502,6 +585,49 @@ def accountant_files(root: str, year: int, month: int) -> list[str]:
         if e.get("source") in ("gmail", "skan") and _exists(root, year, e["pdf"]):
             out.append(os.path.join(_year_dir(root, year), e["pdf"]))
     return out
+
+
+def non_ksef_entries(root: str, year: int, month: int) -> list[dict]:
+    state = load_state(root, year)
+    out = []
+    for key, e in sorted(_month_entries(state, year, month), key=lambda kv: kv[1]["pdf"]):
+        if e.get("source") in ("gmail", "skan") and _exists(root, year, e["pdf"]):
+            out.append(dict(e, key=key, path=os.path.join(_year_dir(root, year), e["pdf"])))
+    return out
+
+
+def _to_recycle_bin(path: str) -> bool:
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class SHFILEOPSTRUCTW(ctypes.Structure):
+            _fields_ = [("hwnd", wintypes.HWND), ("wFunc", ctypes.c_uint), ("pFrom", wintypes.LPCWSTR),
+                        ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_ushort), ("fAnyOperationsAborted", wintypes.BOOL),
+                        ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]
+        op = SHFILEOPSTRUCTW(None, 3, os.path.abspath(path) + "\0", None, 0x40 | 0x10 | 0x400 | 0x04, False, None, None)
+        return ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) == 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def remove_entry(root: str, year: int, key: str) -> str:
+    """Usuwa fakturę spoza KSeF z archiwum (plik do Kosza) i z listy. Mail nie będzie pobrany ponownie."""
+    state = load_state(root, year)
+    e = state["invoices"].pop(key, None)
+    if not e:
+        return ""
+    path = os.path.join(_year_dir(root, year), e["pdf"])
+    if os.path.exists(path) and not _to_recycle_bin(path):
+        os.remove(path)
+    if key.startswith("gmail:"):
+        state.setdefault("ignored", []).append(key[6:].rsplit(":", 1)[0])
+    save_state(root, year, state)
+    y, m = e.get("month", e.get("issue_date", "")[:7]).split("-")[:2]
+    write_summary(root, int(y), int(m), state)
+    return os.path.basename(path)
 
 
 def sent_info(root: str, year: int, month: int) -> dict | None:
