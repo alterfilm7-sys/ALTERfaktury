@@ -1,0 +1,25 @@
+name: Wydanie
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Paczka ZIP
+        run: |
+          mkdir -p dist/ALTERfaktury
+          git ls-files | grep -v -E '^(\.github/|\.gitignore|README\.md|ZMIANY\.md)' | xargs -I{} cp --parents {} dist/ALTERfaktury/
+          cd dist && zip -r "ALTERfaktury-${GITHUB_REF_NAME}.zip" ALTERfaktury
+      - name: Wydanie na GitHubie
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ALTERfaktury ${{ github.ref_name }}
+          body_path: ZMIANY.md
+          files: dist/ALTERfaktury-${{ github.ref_name }}.zip
