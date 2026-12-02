@@ -197,7 +197,7 @@ class App(tk.Tk):
         self.acc.pack(fill="x", pady=(0, 12))
         head = tk.Frame(self.acc, bg=PANEL)
         head.pack(fill="x")
-        tk.Label(head, text="DLA KSIĘGOWEJ · SPOZA KSeF", font=LABEL, fg=DIM, bg=PANEL).pack(side="left")
+        tk.Label(head, text="MAIL DO KSIĘGOWEJ", font=LABEL, fg=DIM, bg=PANEL).pack(side="left")
         self.deadline_lbl = tk.Label(head, text="", font=SMALL, fg=MUTE, bg=PANEL)
         self.deadline_lbl.pack(side="right")
         self.acc_files = tk.Label(self.acc, text="", font=FONT, fg=FG, bg=PANEL, justify="left", anchor="w",
@@ -236,11 +236,9 @@ class App(tk.Tk):
     def refresh_accountant(self):
         y, m = self._ym()
         files = archive.accountant_files(self.cfg["root"], y, m)
-        if files:
-            self.acc_files.configure(text="\n".join("▪ " + os.path.basename(f) for f in files), fg=FG)
-        else:
-            self.acc_files.configure(text="Brak faktur spoza KSeF. Mail będzie zawierał tylko informację, "
-                                          "że wszystko jest w KSeF.", fg=MUTE)
+        subject, body = archive.accountant_mail_text(self.cfg, y, m, files)
+        att = ("Załączniki: " + ", ".join(os.path.basename(f) for f in files)) if files else "Bez załączników"
+        self.acc_files.configure(text=f"Temat: {subject}\n\n{body.strip()}\n\n{att}", fg=FG)
         dl = archive.deadline(y, m)
         left = (dl - date.today()).days
         when = f"termin: {dl.day} {MONTHS_GEN[dl.month - 1]}"

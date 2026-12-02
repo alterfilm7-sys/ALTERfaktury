@@ -1,8 +1,3 @@
-Pierwsza wersja z automatycznymi aktualizacjami.
+Poprawka
 
-- Archiwum faktur z KSeF (zakupowe i wystawione)
-- Faktura od Claude z Gmaila i wykrywanie faktur jednorazowych
-- Przypomnienia tydzień przed płatnościami rocznymi
-- Skany z telefonu przez Dysk Google
-- Mail do księgowej (termin: 7. dzień miesiąca)
-- Wystawianie faktur stałym klientom (termin płatności do 5 dni, bez weekendów i świąt)
+- Panel „Mail do księgowej” w głównym oknie pokazuje teraz całą wiadomość: temat, treść i załączniki.
