@@ -1,4 +1,4 @@
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 
 # Repozytorium GitHub (właściciel/nazwa), z którego program pobiera aktualizacje.
 # Puste = sprawdzanie aktualizacji wyłączone.

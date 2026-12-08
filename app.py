@@ -21,34 +21,24 @@ from archive import MONTHS, MONTHS_GEN, collect, month_dir, previous_month  # no
 from gmail_source import Gmail, MailError, parse_services  # noqa: E402
 from ksef_client import KsefClient, KsefError  # noqa: E402
 
-BG = "#06080b"
-PANEL = "#10151a"
-PANEL2 = "#1a2128"
-BORDER = "#26303a"
-LINE = "#1c242c"
-LOGBG = "#0a0e12"
-FG = "#eef3ef"
-MUTE = "#9aa6a0"
-DIM = "#66726c"
-NEON = "#3dff8a"
-NEON_HI = "#7dffb0"
-NEON_DIM = "#22c96a"
-WARN = "#ffd36b"
-BAD = "#ff6b7a"
+BG = "#070807"
+PANEL = "#0e110e"
+PANEL2 = "#141914"
+BORDER = "#2b3a2c"
+FG = "#e6efe6"
+MUTE = "#8a9a8b"
+DIM = "#5d6b5e"
+NEON = "#3dff7a"
+NEON_DIM = "#1f8a44"
+WARN = "#ffc94a"
+BAD = "#ff5d6c"
 
 FONT = ("Segoe UI", 10)
 FONT_B = ("Segoe UI Semibold", 10)
 SMALL = ("Segoe UI", 8)
-LABEL = ("Segoe UI Semibold", 8)
+LABEL = ("Segoe UI", 8, "bold")
 MONO = ("Consolas", 10)
 TITLE = ("Segoe UI Black", 16)
-
-
-def _round_rect(c: tk.Canvas, x1, y1, x2, y2, r, **kw):
-    r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
-    pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2,
-           x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
-    return c.create_polygon(pts, smooth=True, **kw)
 
 
 def open_path(p: str):
@@ -60,95 +50,31 @@ def open_path(p: str):
         subprocess.Popen(["xdg-open", p])
 
 
-class NeonButton(tk.Canvas):
-    """Zaokrąglony przycisk w stylu ALTERcut: neonowy (solid) albo szklany."""
+class NeonButton(tk.Label):
+    """Płaski przycisk w stylu ALTER."""
 
     def __init__(self, master, text, command, solid=False, big=False, **kw):
-        import tkinter.font as tkfont
-        self._solid, self._cmd, self._enabled, self._hover = solid, command, True, False
-        self._text = text
-        self._font = tkfont.Font(family="Segoe UI Black" if big else "Segoe UI Semibold", size=11 if big else 10)
-        self._padx, self._h = (22, 50) if big else (16, 34)
-        bg = kw.pop("bg", None) or master["bg"]
-        super().__init__(master, height=self._h, width=self._natural_w(), bg=bg, highlightthickness=0, bd=0,
-                         cursor="hand2", **kw)
-        self.bind("<Configure>", lambda e: self._draw())
-        self.bind("<Enter>", lambda e: self._set_hover(True))
-        self.bind("<Leave>", lambda e: self._set_hover(False))
+        self._solid, self._cmd, self._enabled = solid, command, True
+        super().__init__(master, text=text, cursor="hand2", padx=20 if big else 14, pady=14 if big else 6,
+                         font=("Segoe UI Black", 12) if big else FONT_B, bd=0, highlightthickness=1, **kw)
+        self._paint(False)
+        self.bind("<Enter>", lambda e: self._paint(True))
+        self.bind("<Leave>", lambda e: self._paint(False))
         self.bind("<Button-1>", lambda e: self._enabled and self._cmd())
-        self._draw()
 
-    def _natural_w(self):
-        return self._font.measure(self._text) + 2 * self._padx
-
-    def configure(self, cnf=None, **kw):
-        if "text" in kw:
-            self._text = kw.pop("text")
-            super().configure(width=self._natural_w())
-            self._draw()
-        if kw or cnf:
-            return super().configure(cnf, **kw)
-    config = configure
-
-    def cget(self, key):
-        return self._text if key == "text" else super().cget(key)
-
-    def _set_hover(self, on):
-        self._hover = on
-        self._draw()
-
-    def _draw(self):
-        self.delete("all")
-        w = max(self.winfo_width(), 2) if self.winfo_ismapped() else int(super().cget("width"))
-        h = self._h
-        r = 14 if self._h > 40 else 11
+    def _paint(self, hover):
         if not self._enabled:
-            fill, outline, fg = PANEL2, PANEL2, DIM
-            super().configure(cursor="arrow")
+            self.configure(bg=PANEL2, fg=DIM, highlightbackground=PANEL2, cursor="arrow")
+            return
+        self.configure(cursor="hand2")
+        if self._solid or hover:
+            self.configure(bg=NEON, fg=BG, highlightbackground=NEON)
         else:
-            super().configure(cursor="hand2")
-            if self._solid:
-                fill, outline, fg = (NEON_HI if self._hover else NEON), NEON, BG
-            else:
-                fill, outline, fg = ("#222b33" if self._hover else PANEL2), (NEON_DIM if self._hover else BORDER), FG
-        _round_rect(self, 1, 1, w - 1, h - 1, r, fill=fill, outline=outline, width=1)
-        if self._enabled and self._solid:
-            _round_rect(self, 4, 3, w - 4, h * 0.45, r - 3, fill=NEON_HI if not self._hover else "#a8ffcb", outline="")
-            _round_rect(self, 1, h * 0.35, w - 1, h - 1, r, fill=fill, outline="")
-        self.create_text(w / 2, h / 2, text=self._text, fill=fg, font=self._font)
+            self.configure(bg=self.master["bg"], fg=NEON, highlightbackground=NEON)
 
     def set_enabled(self, on: bool):
         self._enabled = on
-        self._draw()
-
-
-class Switch(tk.Frame):
-    """Przełącznik jak w ALTERcut (zamiast pola wyboru)."""
-
-    def __init__(self, master, text, variable, command=None, bg=None, font=None):
-        bg = bg or master["bg"]
-        super().__init__(master, bg=bg, cursor="hand2")
-        self.var, self.cmd = variable, command
-        self.c = tk.Canvas(self, width=38, height=22, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
-        self.c.pack(side="left")
-        self.lbl = tk.Label(self, text=text, bg=bg, fg=FG, font=font or FONT, cursor="hand2", justify="left")
-        self.lbl.pack(side="left", padx=(8, 0))
-        for w in (self, self.c, self.lbl):
-            w.bind("<Button-1>", self._toggle)
-        variable.trace_add("write", lambda *a: self._draw())
-        self._draw()
-
-    def _toggle(self, e=None):
-        self.var.set(not self.var.get())
-        if self.cmd:
-            self.cmd()
-
-    def _draw(self):
-        on = bool(self.var.get())
-        self.c.delete("all")
-        _round_rect(self.c, 1, 1, 37, 21, 10, fill=NEON_DIM if on else "#2a333c", outline="")
-        x = 25 if on else 13
-        self.c.create_oval(x - 8, 3, x + 8, 19, fill="#ffffff", outline="")
+        self._paint(False)
 
 
 def dark_entry(parent, var, show=None, width=48):
@@ -215,8 +141,7 @@ class App(tk.Tk):
         top.pack(fill="x")
         tk.Label(top, text="ALTER", font=TITLE, fg=FG, bg=PANEL).pack(side="left")
         tk.Label(top, text="faktury", font=TITLE, fg=NEON, bg=PANEL).pack(side="left")
-        tk.Label(top, text=f" {VERSION} ", font=("Segoe UI Semibold", 8), fg="#dfe7e2", bg="#26303a").pack(
-            side="left", padx=(10, 0), pady=(4, 0))
+        tk.Label(top, text=f"v{VERSION}", font=SMALL, fg=DIM, bg=PANEL).pack(side="left", padx=(8, 0), pady=(8, 0))
         gear = tk.Label(top, text="Ustawienia", font=FONT, fg=MUTE, bg=PANEL, cursor="hand2")
         gear.pack(side="right")
         gear.bind("<Button-1>", lambda e: SettingsDialog(self))
@@ -246,7 +171,9 @@ class App(tk.Tk):
         self.k_buy = tk.BooleanVar(value="zakupowe" in self.cfg.get("kinds", []))
         self.k_sell = tk.BooleanVar(value="wystawione" in self.cfg.get("kinds", []))
         for text, var in (("Zakupowe", self.k_buy), ("Wystawione", self.k_sell)):
-            Switch(kinds, text, var, command=self._save_kinds, bg=BG).pack(side="left", padx=(12, 0))
+            tk.Checkbutton(kinds, text=text, variable=var, bg=BG, fg=FG, selectcolor=PANEL2, activebackground=BG,
+                           activeforeground=NEON, font=FONT, highlightthickness=0, bd=0,
+                           command=self._save_kinds).pack(side="left", padx=(10, 0))
 
         self.go = NeonButton(body, "", self.start, solid=True, big=True)
         self.go.pack(fill="x")
@@ -254,9 +181,9 @@ class App(tk.Tk):
         self.pb = ttk.Progressbar(body, style="Neon.Horizontal.TProgressbar", mode="determinate")
         self.pb.pack(fill="x", pady=(10, 0))
 
-        logf = tk.Frame(body, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
+        logf = tk.Frame(body, bg=PANEL, highlightthickness=1, highlightbackground="#1f2a20")
         logf.pack(fill="both", expand=True, pady=(12, 12))
-        self.log = tk.Text(logf, bg=LOGBG, fg=MUTE, font=MONO, bd=0, padx=10, pady=8, wrap="word",
+        self.log = tk.Text(logf, bg="#050605", fg=MUTE, font=MONO, bd=0, padx=10, pady=8, wrap="word",
                            insertbackground=NEON, highlightthickness=0, state="disabled", height=12)
         sb = tk.Scrollbar(logf, command=self.log.yview, bg=PANEL, troughcolor=PANEL, bd=0, width=10)
         self.log.configure(yscrollcommand=sb.set)
@@ -474,8 +401,9 @@ class UnknownInvoiceDialog(tk.Toplevel):
         e = dark_entry(self, self.var, width=36)
         e.pack(fill="x", ipady=5)
         self.yearly = tk.BooleanVar(value=False)
-        Switch(self, "Płacę to co roku – przypomnij tydzień przed kolejną płatnością", self.yearly,
-               bg=BG).pack(anchor="w", pady=(8, 0))
+        tk.Checkbutton(self, text="Płacę to co roku – przypomnij tydzień przed kolejną płatnością", variable=self.yearly,
+                       bg=BG, fg=FG, selectcolor=PANEL2, activebackground=BG, activeforeground=NEON, font=FONT,
+                       highlightthickness=0, bd=0).pack(anchor="w", pady=(8, 0))
         btns = tk.Frame(self, bg=BG)
         btns.pack(fill="x", pady=(14, 0))
         NeonButton(btns, "Dodaj do faktur", lambda: self.done("add"), solid=True).pack(side="right")
@@ -546,8 +474,9 @@ class NonKsefWindow(tk.Toplevel):
                  font=SMALL, fg=MUTE, bg=PANEL, wraplength=460, justify="left").pack(anchor="w")
         ksef = tk.BooleanVar(value=e.get("source") == "gmail")
         if e.get("source") == "gmail":
-            Switch(f, "Ta firma wystawia faktury w KSeF – nie pobieraj jej faktur z maila", ksef,
-                   bg=PANEL).pack(anchor="w", pady=(6, 0))
+            tk.Checkbutton(f, text="Ta firma wystawia faktury w KSeF – nie pobieraj jej faktur z maila", variable=ksef,
+                           bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL, activeforeground=NEON,
+                           font=FONT, highlightthickness=0, bd=0).pack(anchor="w", pady=(6, 0))
         b = tk.Frame(f, bg=PANEL)
         b.pack(fill="x", pady=(8, 0))
 
@@ -1097,7 +1026,7 @@ class IssueWindow(tk.Toplevel):
         self.due_lbl.pack(anchor="w", pady=(4, 10))
 
         # lista klientów (przewijana)
-        wrap = tk.Frame(body, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
+        wrap = tk.Frame(body, bg=PANEL, highlightthickness=1, highlightbackground="#1f2a20")
         wrap.pack(fill="both", expand=True)
         canvas = tk.Canvas(wrap, bg=PANEL, highlightthickness=0, bd=0)
         sb = tk.Scrollbar(wrap, command=canvas.yview, bg=PANEL, troughcolor=PANEL, bd=0, width=10)
@@ -1123,8 +1052,8 @@ class IssueWindow(tk.Toplevel):
         for c in self.clients:
             self._client_row(c)
 
-        self.log = tk.Text(body, bg=LOGBG, fg=MUTE, font=MONO, bd=0, padx=10, pady=6, height=5, wrap="word",
-                           highlightthickness=1, highlightbackground=LINE, state="disabled")
+        self.log = tk.Text(body, bg="#050605", fg=MUTE, font=MONO, bd=0, padx=10, pady=6, height=5, wrap="word",
+                           highlightthickness=1, highlightbackground="#1f2a20", state="disabled")
         self.log.pack(fill="x", pady=(10, 0))
         for tag, color in (("ok", NEON), ("err", BAD), ("warn", WARN)):
             self.log.tag_configure(tag, foreground=color)
@@ -1143,7 +1072,7 @@ class IssueWindow(tk.Toplevel):
     def _client_row(self, c):
         f = tk.Frame(self.rows_frame, bg=PANEL, padx=12, pady=10)
         f.pack(fill="x")
-        tk.Frame(self.rows_frame, bg=LINE, height=1).pack(fill="x")
+        tk.Frame(self.rows_frame, bg="#1f2a20", height=1).pack(fill="x")
         left = tk.Frame(f, bg=PANEL)
         left.pack(side="left", fill="x", expand=True)
         tk.Label(left, text=c.name, font=FONT_B, fg=FG, bg=PANEL, anchor="w").pack(anchor="w")

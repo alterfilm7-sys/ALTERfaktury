@@ -1,6 +1,3 @@
-Nowy wygląd w stylu ALTERcut
+Powrót do poprzedniego wyglądu
 
-- Ciemniejsze, szklane kolory i neonowa zieleń jak w ALTERcut.
-- Zaokrąglone przyciski: główne neonowe, pozostałe szklane.
-- Przełączniki zamiast kwadratowych pól wyboru.
-- Układ okien bez zmian.
+- Przywrócony wygląd z wersji 1.5.2.
