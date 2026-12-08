@@ -1321,6 +1321,23 @@ def main():
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ALTER.faktury")
         except Exception:
             pass
+    view = ""
+    if "--przypomnienia" in sys.argv:
+        if not reminders.due() or reminders.shown_today():
+            return
+        view = "reminders"
+    if "--stare-okno" not in sys.argv:
+        try:
+            import ui_web
+            ui_web.run(view)
+            return
+        except Exception:  # noqa: BLE001  brak pywebview/WebView2 → stare okno
+            import traceback
+            try:
+                with open(os.path.join(settings.CONFIG_DIR, "blad_okna.txt"), "w", encoding="utf-8") as f:
+                    traceback.print_exc(file=f)
+            except OSError:
+                pass
     if "--przypomnienia" in sys.argv:
         due = reminders.due()
         if not due or reminders.shown_today():
